@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+      font-size: 13px; padding: 12px; color: #202124; margin: 0;
+    }
+    .label { font-weight: 600; font-size: 11px; color: #5f6368; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.3px; }
+    .section { margin-bottom: 16px; }
+    .current {
+      background: #e8f0fe; padding: 8px 10px; border-radius: 4px;
+      font-size: 12px; word-break: break-all; font-family: ui-monospace, monospace;
+    }
+    .current.empty { background: #fce8e6; color: #b00020; font-family: inherit; }
+    .cal-list {
+      max-height: 320px; overflow-y: auto;
+      border: 1px solid #dadce0; border-radius: 4px;
+    }
+    .cal-item {
+      padding: 8px 10px; border-bottom: 1px solid #f1f3f4;
+      cursor: pointer; display: flex; align-items: flex-start; gap: 8px;
+    }
+    .cal-item:last-child { border-bottom: none; }
+    .cal-item:hover { background: #f8f9fa; }
+    .cal-item.selected { background: #e8f0fe; }
+    .cal-item input[type="radio"] { margin: 3px 0 0; flex-shrink: 0; }
+    .cal-info { flex: 1; min-width: 0; }
+    .cal-name { font-weight: 500; line-height: 1.3; }
+    .cal-name .badge {
+      background: #1a73e8; color: white; font-size: 10px;
+      padding: 1px 6px; border-radius: 8px; margin-left: 6px; vertical-align: middle;
+    }
+    .cal-id {
+      font-size: 11px; color: #5f6368; word-break: break-all;
+      font-family: ui-monospace, monospace; margin-top: 2px;
+    }
+    input[type="text"] {
+      width: 100%; padding: 6px 8px;
+      border: 1px solid #dadce0; border-radius: 4px;
+      box-sizing: border-box; font-size: 12px;
+      font-family: ui-monospace, monospace;
+    }
+    .buttons { display: flex; gap: 8px; margin-top: 12px; }
+    button {
+      padding: 8px 14px; border-radius: 4px; border: 1px solid #dadce0;
+      background: white; cursor: pointer; font-size: 13px;
+    }
+    button:hover { background: #f8f9fa; }
+    button.primary { background: #1a73e8; color: white; border-color: #1a73e8; }
+    button.primary:hover { background: #1765cc; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .toast {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      padding: 10px; border-radius: 4px; font-size: 12px;
+      display: none; z-index: 100;
+    }
+    .toast.success { background: #e6f4ea; color: #137333; border: 1px solid #b7e0c2; }
+    .toast.error { background: #fce8e6; color: #b00020; border: 1px solid #f5c2c0; }
+    .loading { text-align: center; padding: 16px; color: #5f6368; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="label">現在の CALENDAR_ID</div>
+    <div id="current" class="current empty">読み込み中...</div>
+  </div>
+
+  <div class="section">
+    <div class="label">カレンダーから選択</div>
+    <div id="calList" class="cal-list">
+      <div class="loading">カレンダー一覧を取得中...</div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">または直接入力</div>
+    <input type="text" id="manualId" placeholder="xxx@group.calendar.google.com">
+  </div>
+
+  <div class="buttons">
+    <button class="primary" id="saveBtn">保存</button>
+    <button id="clearBtn">クリア</button>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let selectedId = '';
+
+    function init() {
+      google.script.run
+        .withSuccessHandler(render)
+        .withFailureHandler(err => showToast(err.message, 'error'))
+        .getCalendarSettings();
+    }
+
+    function render(data) {
+      const current = document.getElementById('current');
+      if (data.currentId) {
+        current.textContent = data.currentId;
+        current.classList.remove('empty');
+      } else {
+        current.textContent = '未設定';
+        current.classList.add('empty');
+      }
+
+      const list = document.getElementById('calList');
+      list.innerHTML = '';
+      if (!data.calendars.length) {
+        list.innerHTML = '<div class="loading">カレンダーが見つかりません</div>';
+        return;
+      }
+
+      selectedId = data.currentId || '';
+      data.calendars.forEach(cal => {
+        const item = document.createElement('label');
+        item.className = 'cal-item';
+        const isCurrent = cal.id === data.currentId;
+        if (isCurrent) item.classList.add('selected');
+
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'cal';
+        radio.value = cal.id;
+        radio.checked = isCurrent;
+        radio.addEventListener('change', () => {
+          selectedId = cal.id;
+          document.getElementById('manualId').value = '';
+          document.querySelectorAll('.cal-item').forEach(el => el.classList.remove('selected'));
+          item.classList.add('selected');
+        });
+
+        const info = document.createElement('div');
+        info.className = 'cal-info';
+        const nameDiv = document.createElement('div');
+        nameDiv.className = 'cal-name';
+        nameDiv.textContent = cal.name;
+        if (cal.isPrimary) {
+          const badge = document.createElement('span');
+          badge.className = 'badge';
+          badge.textContent = 'メイン';
+          nameDiv.appendChild(badge);
+        }
+        const idDiv = document.createElement('div');
+        idDiv.className = 'cal-id';
+        idDiv.textContent = cal.id;
+        info.appendChild(nameDiv);
+        info.appendChild(idDiv);
+
+        item.appendChild(radio);
+        item.appendChild(info);
+        list.appendChild(item);
+      });
+    }
+
+    function save() {
+      const manual = document.getElementById('manualId').value.trim();
+      const id = manual || selectedId;
+      if (!id) {
+        showToast('カレンダーを選択するかIDを入力してください', 'error');
+        return;
+      }
+      const btn = document.getElementById('saveBtn');
+      btn.disabled = true;
+      btn.textContent = '保存中...';
+      google.script.run
+        .withSuccessHandler(res => {
+          btn.disabled = false;
+          btn.textContent = '保存';
+          showToast('保存しました: ' + res.name, 'success');
+          document.getElementById('manualId').value = '';
+          init();
+        })
+        .withFailureHandler(err => {
+          btn.disabled = false;
+          btn.textContent = '保存';
+          showToast(err.message, 'error');
+        })
+        .saveCalendarId(id);
+    }
+
+    function clearId() {
+      if (!confirm('CALENDAR_ID をクリアしますか?')) return;
+      google.script.run
+        .withSuccessHandler(() => {
+          showToast('クリアしました', 'success');
+          init();
+        })
+        .withFailureHandler(err => showToast(err.message, 'error'))
+        .clearCalendarId();
+    }
+
+    function showToast(msg, type) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast ' + type;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3000);
+    }
+
+    document.getElementById('saveBtn').addEventListener('click', save);
+    document.getElementById('clearBtn').addEventListener('click', clearId);
+    window.addEventListener('load', init);
+  </script>
+</body>
+</html>

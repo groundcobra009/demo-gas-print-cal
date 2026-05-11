@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+
+# Editor / IDE
+.specstory/
+.vscode/
+.idea/
+
+# clasp
+.clasprc.json
+
+# Logs
+*.log
